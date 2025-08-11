@@ -1,0 +1,142 @@
+<?php
+header('Content-Type: application/json; charset=utf-8');
+
+// Optional: Set your timezone
+date_default_timezone_set('Asia/Karachi'); // Change this as needed
+
+// Automatically set the range for today (00:00:00 to 23:59:59)
+$from = date('Y-m-d') . " 00:00:00";
+$to   = date('Y-m-d') . " 23:59:59";
+
+// Timestamp (you can update it dynamically if required)
+$timestamp = round(microtime(true) * 1000);
+
+// PHP session ID from your request (should be refreshed regularly)
+$sessionID = '4d063f4c97u80vme0j7j5bsl6s';
+
+// Base query parameters
+$query = [
+    'fdate1'         => $from,
+    'fdate2'         => $to,
+    'frange'         => '',
+    'fclient'        => '',
+    'fnum'           => '',
+    'fcli'           => '',
+    'fgdate'         => '',
+    'fgmonth'        => '',
+    'fgrange'        => '',
+    'fgclient'       => '',
+    'fgnumber'       => '',
+    'fgcli'          => '',
+    'fg'             => 0,
+    'sEcho'          => 1,
+    'iColumns'       => 9,
+    'sColumns'       => ',,,,,,,,',
+    'iDisplayStart'  => 0,
+    'iDisplayLength' => 25,
+    'sSearch'        => '',
+    'bRegex'         => 'false',
+    'iSortCol_0'     => 0,
+    'sSortDir_0'     => 'desc',
+    'iSortingCols'   => 1,
+    '_'              => $timestamp,
+];
+
+// Add per-column metadata
+for ($i = 0; $i < 9; $i++) {
+    $query["mDataProp_$i"]   = $i;
+    $query["sSearch_$i"]     = '';
+    $query["bRegex_$i"]      = 'false';
+    $query["bSearchable_$i"] = 'true';
+    $query["bSortable_$i"]   = ($i === 8) ? 'false' : 'true';
+}
+
+// Final request URL
+$url = "http://51.89.99.105/NumberPanel/agent/res/data_smscdr.php?" . http_build_query($query);
+
+// Setup cURL
+$ch = curl_init();
+
+curl_setopt_array($ch, [
+    CURLOPT_URL            => $url,
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_ENCODING       => '', // Enable gzip/deflate
+    CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
+    CURLOPT_CUSTOMREQUEST  => 'GET',
+    CURLOPT_HTTPHEADER     => [
+        'User-Agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36',
+        'Accept: application/json, text/javascript, */*; q=0.01',
+        'Accept-Encoding: gzip, deflate',
+        'X-Requested-With: XMLHttpRequest',
+        'Referer: http://51.89.99.105/NumberPanel/agent/SMSCDRReports',
+        'Accept-Language: en-US,en;q=0.9',
+        "Cookie: PHPSESSID=$sessionID"
+    ],
+]);
+
+$response = curl_exec($ch);
+
+// Handle cURL errors
+if (curl_errno($ch)) {
+    echo json_encode([
+        "error" => "cURL error: " . curl_error($ch)
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+    curl_close($ch);
+    exit;
+}
+
+curl_close($ch);
+
+// Decode the JSON response
+$data = json_decode($response, true);
+
+// Handle JSON decoding issues
+if (json_last_error() !== JSON_ERROR_NONE) {
+    echo json_encode([
+        "error"   => "Invalid JSON response from API",
+        "details" => json_last_error_msg()
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// Check if there is data
+if (empty($data['aaData']) || !is_array($data['aaData'])) {
+    echo json_encode([
+        "message" => "No data found for today"
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// Extract and validate OTPs
+$output = [];
+
+foreach ($data['aaData'] as $row) {
+    $time     = $row[0] ?? '';
+    $number   = $row[2] ?? '';
+    $platform = $row[3] ?? '';
+    $rawMsg   = $row[5] ?? '';
+    $otpCode  = '';
+
+    // Match OTP patterns like 123-456 or 123456
+    if (preg_match('/\b(\d{3}-\d{3})\b/', $rawMsg, $match)) {
+        $otpCode = str_replace('-', '', $match[1]);
+    } elseif (preg_match('/\b(\d{3,10})\b/', $rawMsg, $match)) {
+        $otpCode = $match[1];
+    }
+
+    // Ensure OTP is numeric and valid length
+    if (!ctype_digit($otpCode) || strlen($otpCode) < 3 || strlen($otpCode) > 10) {
+        $otpCode = '';
+    }
+
+    $output[] = [
+        "Time"       => $time,
+        "Number"     => $number,
+        "Platform"   => $platform,
+        "OTP"        => $otpCode,
+        "RawMessage" => $rawMsg,
+    ];
+}
+
+// Output final data
+echo json_encode($output, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
